@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solar Dial Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #canvas {
+            display: block;
+        }
+
+        .moon-display {
+            position: fixed;
+            top: 40px;
+            left: 40px;
+            text-align: center;
+        }
+
+        .moon-canvas {
+            display: block;
+            margin: 0 auto 10px;
+        }
+
+        .moon-phase-text {
+            font-size: 14px;
+            color: #aaa;
+            font-weight: 400;
+        }
+
+        .weather-display {
+            position: fixed;
+            top: 40px;
+            right: 40px;
+            text-align: right;
+        }
+
+        .current-temp {
+            font-size: 48px;
+            font-weight: 500;
+            margin-bottom: 5px;
+        }
+
+        .temp-range {
+            font-size: 16px;
+            color: #aaa;
+            margin-bottom: 3px;
+        }
+
+        .forecast {
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        .location-display {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 16px;
+            color: #aaa;
+            text-align: center;
+        }
+
+        .settings-toggle {
+            position: fixed;
+            top: 40px;
+            right: 200px;
+            width: 36px;
+            height: 36px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 18px;
+            transition: all 0.3s ease;
+        }
+
+        .settings-toggle:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.1);
+        }
+
+        .settings-panel {
+            position: fixed;
+            top: 0;
+            right: -350px;
+            width: 320px;
+            height: 100vh;
+            background: rgba(20, 20, 30, 0.98);
+            backdrop-filter: blur(20px);
+            padding: 60px 30px;
+            transition: right 0.4s ease;
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .settings-panel.visible {
+            right: 0;
+        }
+
+        .settings-panel h3 {
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .settings-panel label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        .settings-panel input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            color: #fff;
+            font-size: 14px;
+            margin-bottom: 15px;
+        }
+
+        .settings-panel button {
+            width: 100%;
+            padding: 12px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 8px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .settings-panel button:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .error-message {
+            color: #ff6b6b;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+
+        .loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 18px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <div class="loading" id="loading">Initializing...</div>
+
+    <canvas id="canvas"></canvas>
+
+    <div class="moon-display" id="moonDisplay" style="display: none;">
+        <canvas class="moon-canvas" id="moonCanvas" width="80" height="80"></canvas>
+        <div class="moon-phase-text" id="moonPhaseText">—</div>
+    </div>
+
+    <div class="weather-display" id="weatherDisplay" style="display: none;">
+        <div class="current-temp" id="currentTemp">—</div>
+        <div class="temp-range" id="tempRange">—</div>
+        <div class="forecast" id="forecast">—</div>
+    </div>
+
+    <div class="settings-toggle" id="settingsToggle" style="display: none;">⚙</div>
+
+    <div class="settings-panel" id="settingsPanel">
+        <h3>Location Settings</h3>
+        <label>City Name</label>
+        <input type="text" id="cityInput" placeholder="e.g., Austin, Texas">
+        <button id="setLocationBtn">Set Location</button>
+        <button id="useCurrentLocationBtn" style="margin-top: 10px;">Use Current Location</button>
+        <div class="error-message" id="errorMessage"></div>
+    </div>
+
+    <div class="location-display" id="locationDisplay" style="display: none;">—</div>
+
+    <script>
+        class SolarDashboard {
+            constructor() {
+                this.canvas = document.getElementById('canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.moonCanvas = document.getElementById('moonCanvas');
+                this.moonCtx = this.moonCanvas.getContext('2d');
+
+                this.location = null;
+                this.weatherData = null;
+                this.sunTimes = null;
+                this.moonPhase = null;
+
+                this.setupCanvas();
+                this.bindEvents();
+                this.loadLocation();
+            }
+
+            setupCanvas() {
+                const size = Math.min(window.innerWidth, window.innerHeight) * 0.7;
+                this.canvas.width = size;
+                this.canvas.height = size;
+                this.centerX = size / 2;
+                this.centerY = size / 2;
+                this.radius = size / 2 - 60;
+            }
+
+            bindEvents() {
+                window.addEventListener('resize', () => {
+                    this.setupCanvas();
+                    this.render();
+                });
+
+                document.getElementById('settingsToggle').addEventListener('click', () => {
+                    document.getElementById('settingsPanel').classList.toggle('visible');
+                });
+
+                document.getElementById('setLocationBtn').addEventListener('click', () => {
+                    this.setManualLocation();
+                });
+
+                document.getElementById('useCurrentLocationBtn').addEventListener('click', () => {
+                    this.requestGeolocation();
+                });
+            }
+
+            async loadLocation() {
+                const saved = localStorage.getItem('solar_dashboard_location');
+                if (saved) {
+                    this.location = JSON.parse(saved);
+                    await this.initialize();
+                } else {
+                    this.requestGeolocation();
+                }
+            }
+
+            requestGeolocation() {
+                document.getElementById('loading').textContent = 'Getting location...';
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                            this.location = {
+                                lat: position.coords.latitude,
+                                lon: position.coords.longitude,
+                                name: 'Current Location'
+                            };
+                            this.reverseGeocode();
+                        },
+                        (error) => {
+                            console.error('Geolocation error:', error);
+                            document.getElementById('loading').textContent = 'Location required. Please set location manually.';
+                            document.getElementById('settingsToggle').style.display = 'flex';
+                            document.getElementById('settingsPanel').classList.add('visible');
+                        }
+                    );
+                } else {
+                    document.getElementById('loading').textContent = 'Geolocation not supported. Please set location manually.';
+                    document.getElementById('settingsToggle').style.display = 'flex';
+                    document.getElementById('settingsPanel').classList.add('visible');
+                }
+            }
+
+            async reverseGeocode() {
+                try {
+                    const response = await fetch(
+                        `https://geocoding-api.open-meteo.com/v1/search?latitude=${this.location.lat}&longitude=${this.location.lon}&count=1&language=en&format=json`
+                    );
+                    const data = await response.json();
+                    if (data.results && data.results.length > 0) {
+                        const result = data.results[0];
+                        this.location.name = result.admin1 ? `${result.name}, ${result.admin1}` : result.name;
+                    }
+                } catch (error) {
+                    console.error('Reverse geocoding failed:', error);
+                }
+                await this.initialize();
+            }
+
+            async setManualLocation() {
+                const city = document.getElementById('cityInput').value.trim();
+                if (!city) {
+                    document.getElementById('errorMessage').textContent = 'Please enter a city name';
+                    return;
+                }
+
+                document.getElementById('errorMessage').textContent = '';
+                document.getElementById('loading').style.display = 'block';
+                document.getElementById('loading').textContent = 'Looking up location...';
+
+                try {
+                    const response = await fetch(
+                        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`
+                    );
+                    const data = await response.json();
+
+                    if (data.results && data.results.length > 0) {
+                        const result = data.results[0];
+                        this.location = {
+                            lat: result.latitude,
+                            lon: result.longitude,
+                            name: result.admin1 ? `${result.name}, ${result.admin1}` : result.name
+                        };
+                        localStorage.setItem('solar_dashboard_location', JSON.stringify(this.location));
+                        document.getElementById('settingsPanel').classList.remove('visible');
+                        await this.initialize();
+                    } else {
+                        document.getElementById('errorMessage').textContent = 'Location not found';
+                        document.getElementById('loading').style.display = 'none';
+                    }
+                } catch (error) {
+                    console.error('Geocoding error:', error);
+                    document.getElementById('errorMessage').textContent = 'Error looking up location';
+                    document.getElementById('loading').style.display = 'none';
+                }
+            }
+
+            async initialize() {
+                if (!this.location) return;
+
+                localStorage.setItem('solar_dashboard_location', JSON.stringify(this.location));
+
+                await this.fetchWeather();
+                this.calculateSunTimes();
+                this.calculateMoonPhase();
+                this.updateDisplay();
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('moonDisplay').style.display = 'block';
+                document.getElementById('weatherDisplay').style.display = 'block';
+                document.getElementById('locationDisplay').style.display = 'block';
+                document.getElementById('settingsToggle').style.display = 'flex';
+
+                this.render();
+                this.startUpdates();
+            }
+
+            async fetchWeather() {
+                try {
+                    const response = await fetch(
+                        `https://api.open-meteo.com/v1/forecast?latitude=${this.location.lat}&longitude=${this.location.lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`
+                    );
+                    this.weatherData = await response.json();
+                } catch (error) {
+                    console.error('Weather fetch error:', error);
+                }
+            }
+
+            calculateSunTimes() {
+                const now = new Date();
+                this.sunTimes = SunCalc.getTimes(now, this.location.lat, this.location.lon);
+            }
+
+            calculateMoonPhase() {
+                const now = new Date();
+                this.moonPhase = SunCalc.getMoonIllumination(now);
+            }
+
+            updateDisplay() {
+                // Location
+                document.getElementById('locationDisplay').textContent = this.location.name;
+
+                // Weather
+                if (this.weatherData) {
+                    const currentTemp = Math.round(this.weatherData.current.temperature_2m);
+                    const tempMax = Math.round(this.weatherData.daily.temperature_2m_max[0]);
+                    const tempMin = Math.round(this.weatherData.daily.temperature_2m_min[0]);
+                    const precipProb = this.weatherData.daily.precipitation_probability_max[0] || 0;
+                    const weatherCode = this.weatherData.current.weather_code;
+
+                    document.getElementById('currentTemp').textContent = `${currentTemp}°`;
+                    document.getElementById('tempRange').textContent = `${tempMin}° - ${tempMax}°`;
+
+                    if (precipProb > 20) {
+                        document.getElementById('forecast').textContent = `${precipProb}% rain`;
+                    } else {
+                        document.getElementById('forecast').textContent = this.getWeatherDescription(weatherCode);
+                    }
+                }
+
+                // Moon phase
+                if (this.moonPhase) {
+                    const phaseName = this.getMoonPhaseName(this.moonPhase.phase);
+                    document.getElementById('moonPhaseText').textContent = phaseName;
+                    this.renderMoonPhase();
+                }
+            }
+
+            getWeatherDescription(code) {
+                const descriptions = {
+                    0: 'Clear sky',
+                    1: 'Mainly clear',
+                    2: 'Partly cloudy',
+                    3: 'Overcast',
+                    45: 'Fog',
+                    48: 'Fog',
+                    51: 'Light drizzle',
+                    53: 'Drizzle',
+                    55: 'Dense drizzle',
+                    61: 'Slight rain',
+                    63: 'Rain',
+                    65: 'Heavy rain',
+                    71: 'Slight snow',
+                    73: 'Snow',
+                    75: 'Heavy snow',
+                    80: 'Rain showers',
+                    81: 'Rain showers',
+                    82: 'Heavy showers',
+                    95: 'Thunderstorm',
+                    96: 'Thunderstorm',
+                    99: 'Thunderstorm'
+                };
+                return descriptions[code] || 'Unknown';
+            }
+
+            getMoonPhaseName(phase) {
+                if (phase < 0.03 || phase > 0.97) return 'New Moon';
+                if (phase < 0.22) return 'Waxing Crescent';
+                if (phase < 0.28) return 'First Quarter';
+                if (phase < 0.47) return 'Waxing Gibbous';
+                if (phase < 0.53) return 'Full Moon';
+                if (phase < 0.72) return 'Waning Gibbous';
+                if (phase < 0.78) return 'Last Quarter';
+                return 'Waning Crescent';
+            }
+
+            renderMoonPhase() {
+                const ctx = this.moonCtx;
+                const size = 80;
+                const centerX = size / 2;
+                const centerY = size / 2;
+                const radius = 30;
+
+                ctx.clearRect(0, 0, size, size);
+
+                // Draw moon circle
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#333';
+                ctx.fill();
+
+                // Draw illuminated part
+                const phase = this.moonPhase.phase;
+                ctx.fillStyle = '#ddd';
+
+                if (phase < 0.5) {
+                    // Waxing
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, radius, -Math.PI / 2, Math.PI / 2);
+                    const curveX = centerX + radius * Math.cos(Math.PI * (1 - 2 * phase));
+                    ctx.quadraticCurveTo(curveX, centerY, centerX, centerY - radius);
+                    ctx.fill();
+                } else {
+                    // Waning
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, radius, Math.PI / 2, -Math.PI / 2);
+                    const curveX = centerX + radius * Math.cos(Math.PI * (1 - 2 * phase));
+                    ctx.quadraticCurveTo(curveX, centerY, centerX, centerY + radius);
+                    ctx.fill();
+                }
+            }
+
+            render() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+                this.drawGradientDial();
+                this.draw24HourRing();
+                this.drawSunIndicator();
+                this.drawCenterTime();
+            }
+
+            drawGradientDial() {
+                if (!this.sunTimes) return;
+
+                const now = new Date();
+                const currentHour = now.getHours() + now.getMinutes() / 60;
+
+                // Helper function to convert time to angle (0° = noon at top)
+                const timeToAngle = (date) => {
+                    const hours = date.getHours() + date.getMinutes() / 60;
+                    return ((hours - 12) * 15) * (Math.PI / 180);
+                };
+
+                const sunriseAngle = timeToAngle(this.sunTimes.sunrise);
+                const sunsetAngle = timeToAngle(this.sunTimes.sunset);
+                const dawnAngle = timeToAngle(this.sunTimes.dawn);
+                const duskAngle = timeToAngle(this.sunTimes.dusk);
+                const nauticalDawnAngle = timeToAngle(this.sunTimes.nauticalDawn);
+                const nauticalDuskAngle = timeToAngle(this.sunTimes.nauticalDusk);
+
+                // Draw segments
+                const drawArc = (startAngle, endAngle, color) => {
+                    this.ctx.beginPath();
+                    this.ctx.arc(this.centerX, this.centerY, this.radius, startAngle - Math.PI / 2, endAngle - Math.PI / 2);
+                    this.ctx.arc(this.centerX, this.centerY, this.radius * 0.4, endAngle - Math.PI / 2, startAngle - Math.PI / 2, true);
+                    this.ctx.closePath();
+                    this.ctx.fillStyle = color;
+                    this.ctx.fill();
+                };
+
+                // Night (nautical dawn to dawn)
+                drawArc(nauticalDawnAngle, dawnAngle, '#0d1422');
+
+                // Civil twilight (dawn to sunrise) - gradient to coral
+                const gradient1 = this.ctx.createLinearGradient(
+                    this.centerX + Math.cos(dawnAngle) * this.radius * 0.7,
+                    this.centerY + Math.sin(dawnAngle) * this.radius * 0.7,
+                    this.centerX + Math.cos(sunriseAngle) * this.radius * 0.7,
+                    this.centerY + Math.sin(sunriseAngle) * this.radius * 0.7
+                );
+                gradient1.addColorStop(0, '#1a2947');
+                gradient1.addColorStop(0.5, '#FFB88C');
+                gradient1.addColorStop(1, '#FF6B9D');
+                drawArc(dawnAngle, sunriseAngle, gradient1);
+
+                // Day (sunrise to sunset)
+                const gradient2 = this.ctx.createLinearGradient(
+                    this.centerX, this.centerY - this.radius,
+                    this.centerX, this.centerY + this.radius
+                );
+                gradient2.addColorStop(0, '#6BB6E8');
+                gradient2.addColorStop(1, '#87CEEB');
+                drawArc(sunriseAngle, sunsetAngle, gradient2);
+
+                // Civil twilight (sunset to dusk)
+                const gradient3 = this.ctx.createLinearGradient(
+                    this.centerX + Math.cos(sunsetAngle) * this.radius * 0.7,
+                    this.centerY + Math.sin(sunsetAngle) * this.radius * 0.7,
+                    this.centerX + Math.cos(duskAngle) * this.radius * 0.7,
+                    this.centerY + Math.sin(duskAngle) * this.radius * 0.7
+                );
+                gradient3.addColorStop(0, '#FF6B9D');
+                gradient3.addColorStop(0.5, '#FFB88C');
+                gradient3.addColorStop(1, '#1a2947');
+                drawArc(sunsetAngle, duskAngle, gradient3);
+
+                // Night (dusk to nautical dusk)
+                drawArc(duskAngle, nauticalDuskAngle, '#0d1422');
+
+                // Night (nautical dusk to nautical dawn next day)
+                drawArc(nauticalDuskAngle, nauticalDawnAngle + Math.PI * 2, '#0d1422');
+            }
+
+            draw24HourRing() {
+                this.ctx.font = '14px -apple-system, BlinkMacSystemFont, SF Pro Display';
+                this.ctx.fillStyle = '#fff';
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+
+                for (let hour = 0; hour < 24; hour++) {
+                    const angle = ((hour - 12) * 15) * (Math.PI / 180);
+                    const x = this.centerX + Math.cos(angle - Math.PI / 2) * (this.radius + 25);
+                    const y = this.centerY + Math.sin(angle - Math.PI / 2) * (this.radius + 25);
+
+                    if (hour % 2 === 0) {
+                        this.ctx.fillText(hour.toString().padStart(2, '0'), x, y);
+                    }
+
+                    // Tick marks
+                    const tickStart = this.radius;
+                    const tickEnd = hour % 6 === 0 ? this.radius + 10 : this.radius + 5;
+                    const x1 = this.centerX + Math.cos(angle - Math.PI / 2) * tickStart;
+                    const y1 = this.centerY + Math.sin(angle - Math.PI / 2) * tickStart;
+                    const x2 = this.centerX + Math.cos(angle - Math.PI / 2) * tickEnd;
+                    const y2 = this.centerY + Math.sin(angle - Math.PI / 2) * tickEnd;
+
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x1, y1);
+                    this.ctx.lineTo(x2, y2);
+                    this.ctx.strokeStyle = '#fff';
+                    this.ctx.lineWidth = hour % 6 === 0 ? 2 : 1;
+                    this.ctx.stroke();
+                }
+            }
+
+            drawSunIndicator() {
+                const now = new Date();
+                const hours = now.getHours() + now.getMinutes() / 60;
+                const angle = ((hours - 12) * 15) * (Math.PI / 180);
+
+                const x = this.centerX + Math.cos(angle - Math.PI / 2) * this.radius;
+                const y = this.centerY + Math.sin(angle - Math.PI / 2) * this.radius;
+
+                // Glow
+                const gradient = this.ctx.createRadialGradient(x, y, 0, x, y, 15);
+                gradient.addColorStop(0, 'rgba(255, 255, 200, 0.8)');
+                gradient.addColorStop(1, 'rgba(255, 255, 200, 0)');
+                this.ctx.fillStyle = gradient;
+                this.ctx.beginPath();
+                this.ctx.arc(x, y, 15, 0, Math.PI * 2);
+                this.ctx.fill();
+
+                // Sun circle
+                this.ctx.beginPath();
+                this.ctx.arc(x, y, 8, 0, Math.PI * 2);
+                this.ctx.fillStyle = '#fff';
+                this.ctx.fill();
+            }
+
+            drawCenterTime() {
+                const now = new Date();
+                const hours = now.getHours();
+                const minutes = now.getMinutes();
+                const timeString = `${hours % 12 || 12}:${minutes.toString().padStart(2, '0')}`;
+
+                this.ctx.font = 'bold 72px -apple-system, BlinkMacSystemFont, SF Pro Display';
+                this.ctx.fillStyle = '#fff';
+                this.ctx.textAlign = 'center';
+                this.ctx.textBaseline = 'middle';
+                this.ctx.fillText(timeString, this.centerX, this.centerY);
+            }
+
+            startUpdates() {
+                // Update time every second
+                setInterval(() => {
+                    this.render();
+                }, 1000);
+
+                // Update sun times every minute
+                setInterval(() => {
+                    this.calculateSunTimes();
+                }, 60000);
+
+                // Update weather every 10 minutes
+                setInterval(() => {
+                    this.fetchWeather().then(() => this.updateDisplay());
+                }, 600000);
+
+                // Update moon phase every hour
+                setInterval(() => {
+                    this.calculateMoonPhase();
+                    this.updateDisplay();
+                }, 3600000);
+            }
+        }
+
+        // Initialize dashboard
+        const dashboard = new SolarDashboard();
+    </script>
+</body>
+</html>
